@@ -43,7 +43,7 @@ function segmentTitle(segment) {
             <div>
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Линия успеха оплат</h3>
                 <p class="mt-0.5 text-sm text-slate-400">
-                    Оплачено периодов: <span class="font-medium text-emerald-400">{{ stats.paidPeriods ?? 0 }}</span>
+                    Сплачено періодів: <span class="font-medium text-emerald-400">{{ stats.paidPeriods ?? 0 }}</span>
                     <span class="text-slate-600"> / </span>
                     <span class="text-slate-300">{{ stats.totalPeriods ?? 0 }}</span>
                     <span v-if="(stats.overduePeriods ?? 0) > 0" class="ml-2 text-red-400">
@@ -80,16 +80,16 @@ function segmentTitle(segment) {
 
             <div class="mt-3 flex flex-wrap gap-4 text-[10px] uppercase tracking-wide text-slate-500">
                 <span class="inline-flex items-center gap-1.5">
-                    <span class="h-2 w-4 rounded-sm bg-emerald-500" /> Оплачено
+                    <span class="h-2 w-4 rounded-sm bg-emerald-500" /> Сплачено
                 </span>
                 <span class="inline-flex items-center gap-1.5">
-                    <span class="h-2 w-4 rounded-sm bg-slate-600" /> Ожидает
+                    <span class="h-2 w-4 rounded-sm bg-slate-600" /> Очікує
                 </span>
                 <span class="inline-flex items-center gap-1.5">
-                    <span class="h-2 w-4 rounded-sm bg-red-500" /> Просрочено
+                    <span class="h-2 w-4 rounded-sm bg-red-500" /> Прострочено
                 </span>
                 <span class="inline-flex items-center gap-1.5">
-                    <span class="h-2 w-4 rounded-sm bg-gradient-to-r from-emerald-500 to-slate-600" /> Частично
+                    <span class="h-2 w-4 rounded-sm bg-gradient-to-r from-emerald-500 to-slate-600" /> Частково
                 </span>
             </div>
         </template>

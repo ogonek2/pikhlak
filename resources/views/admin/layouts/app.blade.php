@@ -7,72 +7,41 @@
     <title>@yield('title', 'Admin') — Pikhlak</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="h-full bg-slate-950 text-slate-100 antialiased">
-@php
-    $clientSection = request()->routeIs('admin.client.*');
-@endphp
+<body class="admin-shell h-full bg-slate-950 text-slate-100 antialiased">
 <div class="flex min-h-full">
-    <aside class="hidden w-64 flex-shrink-0 border-r border-slate-800 bg-slate-900 lg:flex lg:flex-col">
-        <div class="flex h-16 items-center gap-2 border-b border-slate-800 px-6">
-            <span class="text-lg font-bold text-emerald-400">Pikhlak</span>
-            <span class="text-xs text-slate-500">Admin</span>
+    {{-- Mobile sidebar backdrop --}}
+    <div id="sidebar-backdrop" class="fixed inset-0 z-40 hidden bg-black/60 lg:hidden"></div>
+
+    <aside id="admin-sidebar" class="fixed inset-y-0 left-0 z-50 flex w-56 -translate-x-full flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-200 lg:static lg:translate-x-0">
+        <div class="flex h-12 items-center justify-between border-b border-slate-800 px-4 lg:hidden">
+            <span class="text-sm font-bold text-emerald-400">Меню</span>
+            <button type="button" id="sidebar-close" class="px-2 py-1 text-slate-400 hover:text-white" aria-label="Закрити">✕</button>
         </div>
 
-        <div class="border-b border-slate-800 p-3">
-            <div class="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1 text-xs">
-                <a href="{{ route('admin.dashboard') }}"
-                   class="rounded-md px-2 py-2 text-center font-medium {{ !$clientSection ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white' }}">
-                    Прогрев
-                </a>
-                <a href="{{ route('admin.client.dashboard') }}"
-                   class="rounded-md px-2 py-2 text-center font-medium {{ $clientSection ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white' }}">
-                    Клиенты
-                </a>
-            </div>
+        <div class="hidden h-12 items-center gap-2 border-b border-slate-800 px-4 lg:flex">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Навігація</span>
         </div>
 
-        <nav class="flex-1 space-y-1 overflow-y-auto p-4 text-sm">
-            @if ($clientSection)
-                @include('admin.layouts.partials.nav-client')
-            @else
-                @include('admin.layouts.partials.nav-warming')
-            @endif
-        </nav>
-
-        <div class="border-t border-slate-800 p-4 text-xs text-slate-500">
-            @isset($currentProject)
-                <div class="mb-2 font-medium text-slate-400">{{ $currentProject->name }}</div>
-            @endisset
-            <div>{{ auth()->user()->name }}</div>
-            <form method="POST" action="{{ route('admin.logout') }}" class="mt-2">
-                @csrf
-                <button type="submit" class="text-red-400 hover:text-red-300">Выйти</button>
-            </form>
-        </div>
+        @include('admin.layouts.partials.nav')
     </aside>
 
-    <div class="flex flex-1 flex-col">
-        <header class="flex h-16 items-center justify-between border-b border-slate-800 bg-slate-900/50 px-6 lg:hidden">
-            <span class="font-bold text-emerald-400">Pikhlak Admin</span>
-            <div class="flex gap-2 text-xs">
-                <a href="{{ route('admin.dashboard') }}" class="{{ !$clientSection ? 'text-emerald-400' : 'text-slate-500' }}">Прогрев</a>
-                <a href="{{ route('admin.client.dashboard') }}" class="{{ $clientSection ? 'text-sky-400' : 'text-slate-500' }}">Клиенты</a>
-            </div>
-        </header>
-        <main class="flex-1 p-6">
+    <div class="flex min-w-0 flex-1 flex-col">
+        @include('admin.layouts.partials.topbar')
+
+        <main class="min-w-0 flex-1 @hasSection('content_class') @yield('content_class') @else p-3 @endif">
             @if (session('success'))
-                <div class="mb-6 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-emerald-300">
+                <div class="mb-3 border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
                     {{ session('success') }}
                 </div>
             @endif
             @if (session('error'))
-                <div class="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-red-300">
+                <div class="mb-3 border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
                     {{ session('error') }}
                 </div>
             @endif
             @if ($errors->any())
-                <div class="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-red-300">
-                    <ul class="list-inside list-disc text-sm">
+                <div class="mb-3 border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                    <ul class="list-inside list-disc">
                         @foreach ($errors->all() as $error)
                             <li>{{ $error }}</li>
                         @endforeach
@@ -83,6 +52,44 @@
         </main>
     </div>
 </div>
+
+<script>
+(function () {
+    const sidebar = document.getElementById('admin-sidebar');
+    const backdrop = document.getElementById('sidebar-backdrop');
+    const openBtn = document.getElementById('sidebar-toggle');
+    const closeBtn = document.getElementById('sidebar-close');
+
+    function openSidebar() {
+        sidebar?.classList.remove('-translate-x-full');
+        backdrop?.classList.remove('hidden');
+    }
+    function closeSidebar() {
+        sidebar?.classList.add('-translate-x-full');
+        backdrop?.classList.add('hidden');
+    }
+    openBtn?.addEventListener('click', openSidebar);
+    closeBtn?.addEventListener('click', closeSidebar);
+    backdrop?.addEventListener('click', closeSidebar);
+
+    document.querySelectorAll('[data-dropdown]').forEach((wrap) => {
+        const trigger = wrap.querySelector('[data-dropdown-trigger]');
+        const menu = wrap.querySelector('[data-dropdown-menu]');
+        if (!trigger || !menu) return;
+
+        trigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const open = !menu.classList.contains('hidden');
+            document.querySelectorAll('[data-dropdown-menu]').forEach((m) => m.classList.add('hidden'));
+            if (!open) menu.classList.remove('hidden');
+        });
+    });
+
+    document.addEventListener('click', () => {
+        document.querySelectorAll('[data-dropdown-menu]').forEach((m) => m.classList.add('hidden'));
+    });
+})();
+</script>
 @stack('scripts')
 </body>
 </html>

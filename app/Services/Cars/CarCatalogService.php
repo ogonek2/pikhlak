@@ -14,6 +14,10 @@ class CarCatalogService
             ->with(['media', 'category'])
             ->where('project_id', $projectId)
             ->published()
+            ->where(function ($q): void {
+                $q->where('fleet_status', Car::FLEET_AT_BASE)
+                    ->orWhereNull('fleet_status');
+            })
             ->orderByDesc('published_at')
             ->orderByDesc('id');
 

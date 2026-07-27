@@ -9,7 +9,7 @@
     </div>
     @if ($pendingCount > 0)
     <span class="rounded-full border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300">
-        Ожидают: {{ $pendingCount }}
+        Очікують: {{ $pendingCount }}
     </span>
     @endif
 </div>
@@ -50,7 +50,7 @@
 </div>
 
 <div class="mb-4 flex flex-wrap gap-2">
-    @foreach (['pending' => 'Ожидают', 'in_progress' => 'В работе', 'resolved' => 'Обработаны', 'cancelled' => 'Отменены', 'all' => 'Все'] as $key => $label)
+    @foreach (['pending' => 'Очікують', 'in_progress' => 'В роботі', 'resolved' => 'Оброблено', 'cancelled' => 'Скасовано', 'all' => 'Усі'] as $key => $label)
     <a href="{{ route('admin.client.bot.manager-requests', ['status' => $key]) }}"
        class="rounded-lg px-3 py-1.5 text-sm {{ $statusFilter === $key ? 'bg-sky-600 text-white' : 'border border-slate-700 text-slate-400 hover:bg-slate-800' }}">
         {{ $label }}

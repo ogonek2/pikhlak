@@ -11,10 +11,10 @@ const { config, updatePayment, markPaymentPaid } = inject('profile');
 const statuses = ['pending', 'paid', 'overdue', 'cancelled'];
 
 const shortLabels = {
-    pending: 'Ждёт',
-    paid: 'Оплачен',
-    overdue: 'Проср.',
-    cancelled: 'Отмена',
+    pending: 'Очікує',
+    paid: 'Сплачено',
+    overdue: 'Простр.',
+    cancelled: 'Скасов.',
 };
 
 function btnClass(status) {

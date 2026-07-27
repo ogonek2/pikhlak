@@ -105,7 +105,7 @@ class ClientReplySanitizer
 
     public function clientSafeFallback(): string
     {
-        return 'Не нашёл точного ответа в ваших данных по договору. Нажмите кнопку «Менеджер» или уточните вопрос — например, про остаток, платёж или ТО.';
+        return 'Не знайшов точної відповіді у ваших даних за договором. Натисніть кнопку «Менеджер» або уточніть питання — наприклад, про залишок, платіж чи ТО.';
     }
 
     private function looksLikeClientLeak(string $text): bool

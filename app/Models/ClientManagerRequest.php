@@ -56,10 +56,10 @@ class ClientManagerRequest extends Model
     public function statusLabel(): string
     {
         return match ($this->status) {
-            'in_progress' => 'В работе',
-            'resolved' => 'Обработан',
-            'cancelled' => 'Отменён',
-            default => 'Ожидает',
+            'in_progress' => 'В роботі',
+            'resolved' => 'Оброблено',
+            'cancelled' => 'Скасовано',
+            default => 'Очікує',
         };
     }
 
@@ -67,7 +67,7 @@ class ClientManagerRequest extends Model
     {
         return match ($this->source) {
             'button' => 'Кнопка «Менеджер»',
-            'text' => 'Сообщение в чате',
+            'text' => 'Повідомлення в чаті',
             default => $this->source,
         };
     }

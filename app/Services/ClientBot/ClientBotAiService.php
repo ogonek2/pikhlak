@@ -42,7 +42,7 @@ class ClientBotAiService
 
         $guard = $this->guardrails->check($profile, $userText, false);
         if ($guard['blocked'] ?? false) {
-            return $this->buildActions($chatId, $this->sanitizer->clientSafeFallback());
+            return $this->buildActions($chatId, $client, $this->sanitizer->clientSafeFallback());
         }
 
         $systemPrompt = $this->buildSystemPrompt($profile, $client);
@@ -54,15 +54,15 @@ class ClientBotAiService
         $reply = $this->runModel($profile, $messages);
 
         if ($reply === null || trim($reply) === '') {
-            return $this->buildActions($chatId, $this->sanitizer->clientSafeFallback());
+            return $this->buildActions($chatId, $client, $this->sanitizer->clientSafeFallback());
         }
 
         $reply = $this->sanitizer->sanitizeForClient(trim($reply));
         if ($reply === '') {
-            return $this->buildActions($chatId, $this->sanitizer->clientSafeFallback());
+            return $this->buildActions($chatId, $client, $this->sanitizer->clientSafeFallback());
         }
 
-        return $this->buildActions($chatId, $reply);
+        return $this->buildActions($chatId, $client, $reply);
     }
 
     public function isEnabled(Bot $bot): bool
@@ -189,7 +189,7 @@ class ClientBotAiService
     }
 
     /** @return array<int, array<string, mixed>> */
-    private function buildActions(int $chatId, string $text): array
+    private function buildActions(int $chatId, RentalClient $client, string $text): array
     {
         return [
             ['type' => 'typing', 'chat_id' => $chatId, 'duration' => 1],
@@ -198,7 +198,7 @@ class ClientBotAiService
                 'chat_id' => $chatId,
                 'text' => $text,
                 'parse_mode' => 'HTML',
-                'reply_markup' => $this->messages->linkedMenu(),
+                'reply_markup' => $this->messages->linkedMenu($client),
             ],
         ];
     }

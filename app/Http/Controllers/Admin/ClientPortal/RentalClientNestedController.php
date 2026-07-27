@@ -12,6 +12,7 @@ use App\Models\RentalClientMaintenance;
 use App\Models\RentalClientPayment;
 use App\Models\RentalClientPhone;
 use App\Models\RentalClientVehicle;
+use App\Services\Rental\RentalClientOnboardingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,10 @@ class RentalClientNestedController extends Controller
 {
     use NotifiesRentalClient;
     use RespondsWithClientProfile;
+
+    public function __construct(
+        private readonly RentalClientOnboardingService $onboarding,
+    ) {}
 
     public function storePhone(Request $request, RentalClient $client): RedirectResponse|JsonResponse
     {
@@ -121,7 +126,38 @@ class RentalClientNestedController extends Controller
         $this->ensureOwned($request, $client, $contract);
         $contract->delete();
 
-        return $this->clientProfileResponse($request, $client, 'Договор удалён.');
+        return $this->clientProfileResponse($request, $client, 'Договір видалено.');
+    }
+
+    public function terminateContract(Request $request, RentalClient $client, RentalClientContract $contract): RedirectResponse|JsonResponse
+    {
+        $this->ensureOwned($request, $client, $contract);
+
+        $reason = $request->input('reason') === 'completed' ? 'completed' : 'cancelled';
+
+        try {
+            $this->onboarding->terminate($contract, $reason);
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+
+            return back()->with('error', $e->getMessage());
+        }
+
+        $this->notifyClient($client->fresh(), 'contract.updated', [], $contract->fresh());
+
+        $msg = $reason === 'completed'
+            ? 'Договір завершено. Авто повернуто на базу.'
+            : 'Договір розірвано. Авто відвʼязано і повернуто на базу.';
+
+        if ($request->expectsJson()) {
+            return $this->clientProfileResponse($request, $client->fresh(), $msg);
+        }
+
+        return redirect()
+            ->route('admin.client.clients.show', [$client, 'tab' => 'information'])
+            ->with('success', $msg);
     }
 
     public function storePayment(Request $request, RentalClient $client): RedirectResponse|JsonResponse

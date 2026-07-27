@@ -5,12 +5,19 @@ namespace App\Services\ClientBot;
 use App\Models\RentalClient;
 use App\Models\RentalClientInsurance;
 use App\Models\RentalClientMaintenance;
-use App\Models\RentalClientPayment;
-use Carbon\Carbon;
+use App\Services\ClientBot\Invoice\InvoiceService;
+use App\Services\ClientPortal\ClientPortalSettings;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class ClientSelfServiceService
 {
+    public function __construct(
+        private readonly ClientPortalSettings $fx,
+        private readonly ClientBotMessageService $messages,
+        private readonly InvoiceService $invoices,
+    ) {}
+
     public function commandReply(RentalClient $client, string $command): ?string
     {
         return match ($command) {
@@ -22,6 +29,20 @@ class ClientSelfServiceService
             'cmd_payments', 'payments' => $this->paymentsScheduleReply($client),
             default => null,
         };
+    }
+
+    /**
+     * @return array{text: string, actions?: array<int, array<string, mixed>>}|null
+     */
+    public function commandPayload(RentalClient $client, string $command, int $chatId): ?array
+    {
+        if ($command === 'cmd_invoice') {
+            return $this->invoicePayload($client, $chatId);
+        }
+
+        $text = $this->commandReply($client, $command);
+
+        return $text ? ['text' => $text] : null;
     }
 
     public function reply(RentalClient $client, string $text): ?string
@@ -48,6 +69,10 @@ class ClientSelfServiceService
             return $this->carReply($client);
         }
 
+        if ($this->matches($normalized, 'invoice')) {
+            return null; // handled via commandPayload
+        }
+
         return null;
     }
 
@@ -64,18 +89,19 @@ class ClientSelfServiceService
 
     private function balanceReply(RentalClient $client): string
     {
-        $contract = $client->activeContract();
-        $remaining = $this->remainingContractAmount($client, $contract);
-        $symbol = config('client_bot.currency_symbols.'.($contract?->currency ?? 'UAH'), 'грн');
-        $next = $this->nextPendingPayment($client);
+        if (! $this->messages->isBuyout($client)) {
+            return $this->rentInfoReply($client);
+        }
 
+        $remainingCount = $client->pendingScheduleCount();
+        $next = $client->nextSchedulePayment();
         $lines = [
-            'Остаток по договору: <b>'.number_format($remaining, 0, '.', ' ')." {$symbol}</b>.",
+            'Залишок платежів: <b>'.$remainingCount.'</b>.',
         ];
 
         if ($next) {
-            $lines[] = 'Следующий платёж: <b>'.$next->due_date->format('d.m.Y').'</b>';
-            $lines[] = 'Сумма: <b>'.number_format((float) $next->amount, 0, '.', ' ')." {$symbol}</b>";
+            $lines[] = 'Дата наступного платежу: <b>'.$next->due_date->format('d.m.Y').'</b>.';
+            $lines[] = 'Сума платежу: <b>'.$this->dualAmount($client, (float) $next->amount).'</b>';
         }
 
         return implode("\n", $lines);
@@ -83,35 +109,51 @@ class ClientSelfServiceService
 
     private function nextPaymentReply(RentalClient $client): string
     {
-        $next = $this->nextPendingPayment($client);
+        $next = $client->nextSchedulePayment();
         if (! $next) {
-            return 'Ближайших платежей не найдено.';
+            return 'Найближчих платежів не знайдено.';
         }
 
-        $contract = $client->activeContract();
-        $symbol = config('client_bot.currency_symbols.'.($contract?->currency ?? 'UAH'), 'грн');
+        return 'Дата наступного платежу: <b>'.$next->due_date->format('d.m.Y')."</b>.\n"
+            .'Сума платежу: <b>'.$this->dualAmount($client, (float) $next->amount).'</b>';
+    }
 
-        return "Следующий платёж: <b>{$next->due_date->format('d.m.Y')}</b>\n"
-            .'Сумма: <b>'.number_format((float) $next->amount, 0, '.', ' ')." {$symbol}</b>";
+    private function rentInfoReply(RentalClient $client): string
+    {
+        $next = $client->nextSchedulePayment();
+        if (! $next) {
+            return 'Найближчих платежів не знайдено.';
+        }
+
+        return 'Дата наступного платежу: <b>'.$next->due_date->format('d.m.Y')."</b>.\n"
+            .'Сума платежу: <b>'.$this->dualAmount($client, (float) $next->amount).'</b>';
     }
 
     private function nextServiceReply(RentalClient $client): string
     {
-        $service = RentalClientMaintenance::query()
+        $contract = $client->activeContract();
+        $query = RentalClientMaintenance::query()
             ->where('rental_client_id', $client->id)
             ->whereIn('status', ['planned', 'scheduled'])
-            ->where('scheduled_at', '>=', now()->startOfDay())
-            ->orderBy('scheduled_at')
-            ->first();
+            ->where('scheduled_at', '>=', now()->startOfDay());
+
+        if ($contract?->rental_client_vehicle_id) {
+            $query->where(function ($q) use ($contract) {
+                $q->where('rental_client_vehicle_id', $contract->rental_client_vehicle_id)
+                    ->orWhereNull('rental_client_vehicle_id');
+            });
+        }
+
+        $service = $query->orderBy('scheduled_at')->first();
 
         if (! $service) {
-            return 'Запланированное ТО не найдено.';
+            return 'Заплановане ТО не знайдено.';
         }
 
         $vehicle = $service->vehicle ?? $client->currentVehicle();
-        $car = $vehicle ? trim($vehicle->make.' '.$vehicle->model) : 'автомобиль';
+        $car = $vehicle ? trim($vehicle->make.' '.$vehicle->model) : 'автомобіль';
 
-        return "Следующее обслуживание (<b>{$service->title}</b>) для {$car}: "
+        return "Наступне обслуговування (<b>{$service->title}</b>) для {$car}: "
             .'<b>'.$service->scheduled_at?->format('d.m.Y').'</b>';
     }
 
@@ -124,10 +166,10 @@ class ClientSelfServiceService
             ->first();
 
         if (! $insurance) {
-            return 'Активный страховой полис не найден.';
+            return 'Активний страховий поліс не знайдено.';
         }
 
-        return "Страховка <b>{$insurance->provider}</b> действует до "
+        return "Страховка <b>{$insurance->provider}</b> діє до "
             .'<b>'.$insurance->valid_until?->format('d.m.Y').'</b>';
     }
 
@@ -135,12 +177,12 @@ class ClientSelfServiceService
     {
         $vehicle = $client->currentVehicle();
         if (! $vehicle) {
-            return 'В договоре пока не указан автомобиль.';
+            return 'У договорі поки не вказано автомобіль.';
         }
 
-        $lines = ['Ваш автомобиль: <b>'.$vehicle->title().'</b>'];
+        $lines = ['Ваш автомобіль: <b>'.$vehicle->title().'</b>'];
         if ($vehicle->plate_number) {
-            $lines[] = 'Госномер: <b>'.$vehicle->plate_number.'</b>';
+            $lines[] = 'Держномер: <b>'.$vehicle->plate_number.'</b>';
         }
 
         return implode("\n", $lines);
@@ -148,55 +190,75 @@ class ClientSelfServiceService
 
     private function paymentsScheduleReply(RentalClient $client): string
     {
-        $payments = RentalClientPayment::query()
-            ->where('rental_client_id', $client->id)
+        $payments = $client->schedulePaymentsQuery()
             ->whereIn('status', ['pending', 'overdue'])
             ->orderBy('due_date')
             ->limit(6)
             ->get();
 
         if ($payments->isEmpty()) {
-            return 'В графике нет предстоящих платежей.';
+            return 'У графіку немає майбутніх платежів.';
         }
 
-        $contract = $client->activeContract();
-        $symbol = config('client_bot.currency_symbols.'.($contract?->currency ?? 'UAH'), 'грн');
-        $lines = ['Ближайшие платежи по графику:'];
+        $lines = ['Найближчі платежі за графіком:'];
 
         foreach ($payments as $payment) {
-            $status = $payment->status === 'overdue' ? ' (просрочен)' : '';
+            $status = $payment->status === 'overdue' ? ' (прострочено)' : '';
             $lines[] = '• <b>'.$payment->due_date->format('d.m.Y').'</b> — '
-                .number_format((float) $payment->amount, 0, '.', ' ')." {$symbol}{$status}";
+                .$this->dualAmount($client, (float) $payment->amount).$status;
         }
 
         return implode("\n", $lines);
     }
 
-    private function nextPendingPayment(RentalClient $client): ?RentalClientPayment
+    /** @return array{text: string, actions: array<int, array<string, mixed>>} */
+    private function invoicePayload(RentalClient $client, int $chatId): array
     {
-        return RentalClientPayment::query()
-            ->where('rental_client_id', $client->id)
-            ->whereIn('status', ['pending', 'overdue'])
-            ->orderBy('due_date')
-            ->first();
-    }
-
-  private function remainingContractAmount(RentalClient $client, $contract): float
-    {
-        if ($contract?->total_amount) {
-            $paid = RentalClientPayment::query()
-                ->where('rental_client_id', $client->id)
-                ->where('status', 'paid')
-                ->sum('amount');
-
-            return max(0, (float) $contract->total_amount - (float) $paid);
+        $next = $client->nextSchedulePayment();
+        if (! $next) {
+            return [
+                'text' => 'Немає платежу для формування рахунку.',
+                'actions' => [],
+            ];
         }
 
-        $pending = RentalClientPayment::query()
-            ->where('rental_client_id', $client->id)
-            ->whereIn('status', ['pending', 'overdue'])
-            ->sum('amount');
+        try {
+            $invoice = $this->invoices->issueForPayment($client, $next);
+            $pdf = $this->invoices->absolutePath($invoice->pdf_path);
+            $actions = [];
+            if ($pdf) {
+                $actions[] = [
+                    'type' => 'send_media',
+                    'chat_id' => $chatId,
+                    'media' => [[
+                        'type' => 'document',
+                        'file_path' => $pdf,
+                        'caption' => 'Рахунок '.$invoice->invoice_number,
+                    ]],
+                ];
+            }
 
-        return (float) $pending;
+            return [
+                'text' => "Рахунок сформовано.\n"
+                    .'Дата наступного платежу: <b>'.$next->due_date->format('d.m.Y')."</b>.\n"
+                    .'Сума платежу: <b>'.$this->dualAmount($client, (float) $next->amount).'</b>',
+                'actions' => $actions,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('Client bot invoice failed', ['error' => $e->getMessage()]);
+
+            return [
+                'text' => 'Не вдалося сформувати рахунок. Зверніться до менеджера.',
+                'actions' => [],
+            ];
+        }
+    }
+
+    private function dualAmount(RentalClient $client, float $amount): string
+    {
+        $contract = $client->activeContract();
+        $currency = $contract?->currency ?? 'USD';
+
+        return $this->fx->formatDualAmount((int) $client->project_id, $amount, $currency);
     }
 }

@@ -87,7 +87,7 @@ async function onClaimTelegram() {
                         </span>
                     </li>
                     <li v-if="summary.overduePayments > 0" class="flex items-center justify-between">
-                        <span class="text-slate-500">Просрочка</span>
+                        <span class="text-slate-500">Прострочка</span>
                         <span class="text-red-400">{{ summary.overduePayments }}</span>
                     </li>
                     <li v-if="client.crm_external_id" class="flex items-center justify-between">
