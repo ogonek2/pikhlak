@@ -3,10 +3,14 @@
 use App\Http\Controllers\Admin\ClientPortal\ClientBotController;
 use App\Http\Controllers\Admin\ClientPortal\ClientBotNotificationController;
 use App\Http\Controllers\Admin\ClientPortal\ClientManagerRequestController;
+use App\Http\Controllers\Admin\ClientPortal\ClientPortalSettingsController;
+use App\Http\Controllers\Admin\ClientPortal\FleetCarsController;
 use App\Http\Controllers\Admin\ClientPortal\CrmSyncController;
 use App\Http\Controllers\Admin\ClientPortal\ClientDashboardController;
 use App\Http\Controllers\Admin\ClientPortal\RentBuyoutCalculatorController;
 use App\Http\Controllers\Admin\ClientPortal\RentalClientApiController;
+use App\Http\Controllers\Admin\ClientPortal\RentalBuyoutContractController;
+use App\Http\Controllers\Admin\ClientPortal\RentalContractController;
 use App\Http\Controllers\Admin\ClientPortal\RentalClientController;
 use App\Http\Controllers\Admin\ClientPortal\RentalClientNestedController;
 use App\Http\Controllers\Admin\ClientPortal\TrafficChannelController;
@@ -40,6 +44,8 @@ Route::middleware(['auth', 'admin.project'])->group(function (): void {
 
     Route::post('cars/{car}/duplicate', [CarController::class, 'duplicate'])->name('cars.duplicate');
     Route::post('cars/{car}/generate-ai', [CarController::class, 'generateAi'])->name('cars.generate-ai');
+    Route::post('cars/{car}/release-to-base', [CarController::class, 'releaseToBase'])->name('cars.release-to-base');
+    Route::delete('cars/{car}/media/{media}', [CarController::class, 'destroyMedia'])->name('cars.media.destroy');
     Route::resource('cars', CarController::class);
 
     Route::prefix('ai')->name('ai.')->group(function (): void {
@@ -118,13 +124,48 @@ Route::middleware(['auth', 'admin.project'])->group(function (): void {
         Route::get('traffic/{channel}', [TrafficChannelController::class, 'show'])->name('traffic.show');
         Route::put('traffic/{channel}/credentials', [TrafficChannelController::class, 'updateCredentials'])->name('traffic.credentials');
         Route::post('traffic/{channel}/sync', [TrafficChannelController::class, 'sync'])->name('traffic.sync');
+        Route::get('fleet', [FleetCarsController::class, 'index'])->name('fleet.index');
+        Route::get('settings', [ClientPortalSettingsController::class, 'edit'])->name('settings.edit');
+        Route::put('settings', [ClientPortalSettingsController::class, 'update'])->name('settings.update');
         Route::get('clients', [RentalClientController::class, 'index'])->name('clients.index');
         Route::get('clients/create', [RentalClientController::class, 'create'])->name('clients.create');
+        Route::get('contracts', [RentalContractController::class, 'index'])->name('contracts.index');
+        Route::get('contracts/rent/create', [RentalContractController::class, 'createRent'])->name('contracts.rent.create');
+        Route::post('contracts/rent', [RentalContractController::class, 'storeRent'])->name('contracts.rent.store');
+
+        Route::get('contracts/buyout', [RentalBuyoutContractController::class, 'index'])->name('contracts.buyout.index');
+        Route::get('contracts/buyout/create', [RentalBuyoutContractController::class, 'create'])->name('contracts.buyout.create');
+        Route::post('contracts/buyout', [RentalBuyoutContractController::class, 'store'])->name('contracts.buyout.store');
+        Route::get('contracts/buyout/{contract}', [RentalBuyoutContractController::class, 'show'])->name('contracts.buyout.show');
+        Route::get('contracts/buyout/{contract}/edit', [RentalBuyoutContractController::class, 'edit'])->name('contracts.buyout.edit');
+        Route::put('contracts/buyout/{contract}', [RentalBuyoutContractController::class, 'update'])->name('contracts.buyout.update');
+        Route::post('contracts/buyout/{contract}/prolong', [RentalBuyoutContractController::class, 'prolong'])->name('contracts.buyout.prolong');
+        Route::post('contracts/buyout/{contract}/to-balance', [RentalBuyoutContractController::class, 'storeToBalance'])->name('contracts.buyout.to-balance.store');
+        Route::post('contracts/buyout/{contract}/to-balance/{payment}/confirm', [RentalBuyoutContractController::class, 'confirmToBalance'])->name('contracts.buyout.to-balance.confirm');
+        Route::delete('contracts/buyout/{contract}/to-balance/{payment}', [RentalBuyoutContractController::class, 'destroyToBalance'])->name('contracts.buyout.to-balance.destroy');
+        Route::post('contracts/buyout/{contract}/maintenances', [RentalBuyoutContractController::class, 'storeMaintenance'])->name('contracts.buyout.maintenances.store');
+        Route::post('contracts/buyout/{contract}/maintenances/{maintenance}/complete', [RentalBuyoutContractController::class, 'completeMaintenance'])->name('contracts.buyout.maintenances.complete');
+        Route::delete('contracts/buyout/{contract}/maintenances/{maintenance}', [RentalBuyoutContractController::class, 'destroyMaintenance'])->name('contracts.buyout.maintenances.destroy');
+        Route::post('contracts/buyout/{contract}/payments', [RentalBuyoutContractController::class, 'storeSchedulePayment'])->name('contracts.buyout.payments.store');
+        Route::post('contracts/buyout/{contract}/down-payments', [RentalBuyoutContractController::class, 'storeDownPayment'])->name('contracts.buyout.down-payments.store');
+        Route::delete('contracts/buyout/{contract}/down-payments/{payment}', [RentalBuyoutContractController::class, 'destroyDownPayment'])->name('contracts.buyout.down-payments.destroy');
+        Route::post('contracts/buyout/{contract}/terminate', [RentalBuyoutContractController::class, 'terminate'])->name('contracts.buyout.terminate');
+
+        Route::get('contracts/{contract}', [RentalContractController::class, 'show'])->name('contracts.show');
+        Route::post('contracts/{contract}/payments', [RentalContractController::class, 'storePeriodPayment'])->name('contracts.payments.store');
+        Route::post('contracts/{contract}/periods/{payment}/close', [RentalContractController::class, 'closePeriod'])->name('contracts.periods.close');
+        Route::delete('contracts/{contract}/periods/{payment}', [RentalContractController::class, 'destroyPeriod'])->name('contracts.periods.destroy');
+        Route::post('contracts/{contract}/deposits', [RentalContractController::class, 'storeDeposit'])->name('contracts.deposits.store');
+        Route::delete('contracts/{contract}/deposits/{payment}', [RentalContractController::class, 'destroyDeposit'])->name('contracts.deposits.destroy');
+        Route::post('contracts/{contract}/terminate', [RentalContractController::class, 'terminate'])->name('contracts.terminate');
         Route::post('clients/calculator-preview', [RentBuyoutCalculatorController::class, 'preview'])->name('clients.calculator-preview');
         Route::post('clients', [RentalClientController::class, 'store'])->name('clients.store');
         Route::get('clients/{client}', [RentalClientController::class, 'show'])->name('clients.show');
         Route::get('clients/{client}/edit', [RentalClientController::class, 'edit'])->name('clients.edit');
         Route::put('clients/{client}', [RentalClientController::class, 'update'])->name('clients.update');
+        Route::delete('clients/{client}', [RentalClientController::class, 'destroy'])->name('clients.destroy');
+        Route::post('clients/{client}/media', [RentalClientController::class, 'storeMedia'])->name('clients.media.store');
+        Route::delete('clients/{client}/media/{media}', [RentalClientController::class, 'destroyMedia'])->name('clients.media.destroy');
         Route::post('clients/{client}/claim-telegram', [RentalClientController::class, 'claimTelegram'])->name('clients.claim-telegram');
         Route::get('clients/{client}/profile-data', [RentalClientApiController::class, 'show'])->name('clients.profile-data');
 
@@ -135,6 +176,7 @@ Route::middleware(['auth', 'admin.project'])->group(function (): void {
         Route::delete('clients/{client}/vehicles/{vehicle}', [RentalClientNestedController::class, 'destroyVehicle'])->name('clients.vehicles.destroy');
         Route::post('clients/{client}/contracts', [RentalClientNestedController::class, 'storeContract'])->name('clients.contracts.store');
         Route::put('clients/{client}/contracts/{contract}', [RentalClientNestedController::class, 'updateContract'])->name('clients.contracts.update');
+        Route::post('clients/{client}/contracts/{contract}/terminate', [RentalClientNestedController::class, 'terminateContract'])->name('clients.contracts.terminate');
         Route::delete('clients/{client}/contracts/{contract}', [RentalClientNestedController::class, 'destroyContract'])->name('clients.contracts.destroy');
         Route::post('clients/{client}/payments', [RentalClientNestedController::class, 'storePayment'])->name('clients.payments.store');
         Route::put('clients/{client}/payments/{payment}', [RentalClientNestedController::class, 'updatePayment'])->name('clients.payments.update');

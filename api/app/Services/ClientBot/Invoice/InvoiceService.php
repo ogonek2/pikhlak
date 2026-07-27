@@ -5,15 +5,16 @@ namespace App\Services\ClientBot\Invoice;
 use App\Models\RentalClient;
 use App\Models\RentalClientInvoice;
 use App\Models\RentalClientPayment;
+use App\Services\ClientPortal\ClientPortalSettings;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 class InvoiceService
 {
     public function __construct(
         private readonly LiqPayGateway $liqpay,
         private readonly QrCodeGenerator $qr,
+        private readonly ClientPortalSettings $settings,
     ) {}
 
     public function issueForPayment(RentalClient $client, RentalClientPayment $payment): RentalClientInvoice
@@ -65,18 +66,38 @@ class InvoiceService
         }
 
         $vehicle = $client->currentVehicle();
+        $vehicleLabel = $vehicle ? trim($vehicle->make.' '.$vehicle->model) : '—';
+        $dual = $this->settings->formatDualAmount((int) $client->project_id, (float) $payment->amount, $currency);
         $symbol = config('client_bot.currency_symbols.'.$currency, $currency);
+        $amountPlain = number_format((float) $payment->amount, 2, '.', ' ').' '.$symbol;
 
-        $pdf = Pdf::loadView('pdf.client-invoice', [
-            'client' => $client,
-            'payment' => $payment,
-            'invoiceNumber' => $invoiceNumber,
-            'currency' => $currency,
-            'symbol' => $symbol,
-            'paymentUrl' => $paymentUrl,
-            'vehicleLabel' => $vehicle ? trim($vehicle->make.' '.$vehicle->model) : '—',
-            'qrAbsolute' => Storage::disk('local')->path($qrRelative),
+        $template = $this->settings->invoiceTemplate((int) $client->project_id);
+        $html = strtr($template, [
+            '{{client_name}}' => e($client->full_name),
+            '{{vehicle}}' => e($vehicleLabel),
+            '{{invoice_number}}' => e($invoiceNumber),
+            '{{due_date}}' => e($payment->due_date?->format('d.m.Y') ?? '—'),
+            '{{amount}}' => e($amountPlain),
+            '{{amount_dual}}' => e($dual),
+            '{{payment_url}}' => e($paymentUrl),
+            '{{date}}' => now()->format('d.m.Y'),
         ]);
+
+        // Fallback to blade view if template empty
+        if (trim(strip_tags($html)) === '') {
+            $pdf = Pdf::loadView('pdf.client-invoice', [
+                'client' => $client,
+                'payment' => $payment,
+                'invoiceNumber' => $invoiceNumber,
+                'currency' => $currency,
+                'symbol' => $symbol,
+                'paymentUrl' => $paymentUrl,
+                'vehicleLabel' => $vehicleLabel,
+                'qrAbsolute' => Storage::disk('local')->path($qrRelative),
+            ]);
+        } else {
+            $pdf = Pdf::loadHTML($html);
+        }
 
         file_put_contents($absolute, $pdf->output());
 

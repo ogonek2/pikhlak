@@ -10,7 +10,7 @@ class CarMedia extends Model
 {
     protected $table = 'car_media';
 
-    protected $fillable = ['car_id', 'type', 'path', 'disk', 'sort', 'alt'];
+    protected $fillable = ['car_id', 'type', 'kind', 'path', 'disk', 'sort', 'alt'];
 
     public function car(): BelongsTo
     {
@@ -19,7 +19,12 @@ class CarMedia extends Model
 
     public function publicUrl(): string
     {
-        return url(Storage::disk($this->disk)->url($this->path));
+        if (! $this->path) {
+            return '';
+        }
+
+        // Relative to current request host (not APP_URL) — OpenServer domains ≠ .env APP_URL
+        return url('storage/'.ltrim(str_replace('\\', '/', $this->path), '/'));
     }
 
     /** Путь на диске для отправки фото ботом (Telegram не открывает localhost URL). */

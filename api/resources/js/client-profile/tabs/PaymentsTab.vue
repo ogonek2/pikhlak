@@ -88,10 +88,11 @@ function statusClass(status) {
 
 function statusLabel(status) {
     const map = {
-        paid: 'Оплачен',
-        pending: 'Ожидает',
-        overdue: 'Просрочен',
-        partial: 'Частично',
+        paid: 'Сплачено',
+        pending: 'Очікує',
+        overdue: 'Прострочено',
+        partial: 'Частково',
+        cancelled: 'Скасовано',
     };
     return map[status] ?? config.paymentStatuses[status] ?? status;
 }

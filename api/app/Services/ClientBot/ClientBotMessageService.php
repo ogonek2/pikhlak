@@ -3,35 +3,59 @@
 namespace App\Services\ClientBot;
 
 use App\Models\RentalClient;
+use App\Services\ClientPortal\ClientPortalSettings;
 
 /**
- * Тексты интерактивного бота (привязка, self-service).
- * Уведомления клиенту — в config/client_notifications.php + ClientNotify.
+ * Тексти інтерактивного бота (прив’язка, self-service).
  */
 class ClientBotMessageService
 {
+    public function __construct(
+        private readonly ClientPortalSettings $fx,
+    ) {}
+
     public function greeting(RentalClient $client): string
     {
         $firstName = explode(' ', trim($client->full_name))[0] ?? $client->full_name;
+        $buyout = $this->isBuyout($client);
 
-        return "Добрый день, {$firstName}.\n\n"
-            ."Это бот Pikhlak для клиентов аренды. Здесь вы получаете напоминания о платежах, ТО и страховке.\n\n"
-            ."Используйте кнопки меню ниже или спросите своими словами, например:\n"
-            ."• Сколько мне осталось платить?\n"
-            ."• Когда следующее ТО?\n"
-            ."• Когда следующий платёж?";
+        if ($buyout) {
+            return "Добрий день, {$firstName}.\n\n"
+                ."Це бот Pikhlak для клієнтів оренди з викупом.\n\n"
+                ."Оберіть пункт меню або напишіть питання, наприклад:\n"
+                ."• Скільки мені залишилось платити?\n"
+                ."• Коли наступне ТО?\n"
+                ."• Коли наступний платіж?";
+        }
+
+        $next = $client->nextSchedulePayment();
+
+        if (! $next) {
+            return "Добрий день, {$firstName}.\n\nОберіть пункт меню нижче.";
+        }
+
+        $contract = $client->activeContract();
+        $dual = $this->fx->formatDualAmount(
+            (int) $client->project_id,
+            (float) $next->amount,
+            $contract?->currency ?? 'USD'
+        );
+
+        return "Добрий день, {$firstName}.\n\n"
+            .'Дата наступного платежу: <b>'.$next->due_date->format('d.m.Y')."</b>.\n"
+            .'Сума платежу: <b>'.$dual.'</b>';
     }
 
     public function linkPrompt(): string
     {
-        return "Подключите аккаунт одним из способов:\n\n"
-            ."• Нажмите <b>«Поделиться контактом»</b>\n"
-            ."• Или выберите <b>«По номеру договора»</b> и введите номер";
+        return "Підключіть акаунт одним зі способів:\n\n"
+            ."• Натисніть <b>«Поділитися контактом»</b>\n"
+            ."• Або оберіть <b>«За номером договору»</b> і введіть номер";
     }
 
     public function contractNumberPrompt(): string
     {
-        return 'Введите <b>номер договора</b> одним сообщением (например: <code>PK-2024-001</code>).';
+        return 'Введіть <b>номер договору</b> одним повідомленням (наприклад: <code>PK-2024-001</code>).';
     }
 
     /** @return array<string, mixed> */
@@ -39,8 +63,8 @@ class ClientBotMessageService
     {
         return [
             'keyboard' => [
-                [['text' => '📱 Поделиться контактом', 'request_contact' => true]],
-                [['text' => '📄 По номеру договора']],
+                [['text' => '📱 Поділитися контактом', 'request_contact' => true]],
+                [['text' => '📄 За номером договору']],
             ],
             'resize_keyboard' => true,
             'one_time_keyboard' => false,
@@ -54,12 +78,17 @@ class ClientBotMessageService
     }
 
     /** @return array<string, mixed> */
-    public function linkedMenu(): array
+    public function linkedMenu(?RentalClient $client = null): array
     {
+        $buyout = $client ? $this->isBuyout($client) : true;
+        $items = $buyout
+            ? config('client_bot_ai.menu_buyout', config('client_bot_ai.menu', []))
+            : config('client_bot_ai.menu_rent', []);
+
         $rows = [];
         $row = [];
 
-        foreach (config('client_bot_ai.menu', []) as $item) {
+        foreach ($items as $item) {
             $row[] = [
                 'text' => $item['label'],
                 'callback_data' => $item['command'],
@@ -81,13 +110,20 @@ class ClientBotMessageService
     public function linkSuccess(RentalClient $client): string
     {
         $vehicle = $client->currentVehicle();
-        $car = $vehicle ? trim($vehicle->make.' '.$vehicle->model) : 'ваш автомобиль';
+        $car = $vehicle ? trim($vehicle->make.' '.$vehicle->model) : 'ваш автомобіль';
 
-        return "Аккаунт привязан. {$client->full_name}, вы будете получать уведомления по {$car}.";
+        return "Акаунт прив’язано. {$client->full_name}, ви отримуватимете сповіщення щодо {$car}.";
     }
 
     public function linkFailed(): string
     {
-        return 'Не удалось найти клиента. Проверьте контакт или номер договора и попробуйте снова.';
+        return 'Не вдалося знайти клієнта. Перевірте контакт або номер договору і спробуйте знову.';
+    }
+
+    public function isBuyout(RentalClient $client): bool
+    {
+        $contract = $client->activeContract();
+
+        return (bool) ($contract?->buyout_option ?? false);
     }
 }

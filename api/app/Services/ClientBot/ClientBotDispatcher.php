@@ -89,13 +89,13 @@ class ClientBotDispatcher
             );
 
             if ($linked) {
-                return $this->replyAfterLink($chatId, $this->messages->linkSuccess($linked));
+                return $this->replyAfterLinkClient($linked, $this->messages->linkSuccess($linked));
             }
         }
 
         $existing = $this->linker->findByTelegram($bot->id, $userId);
         if ($existing) {
-            return $this->replyLinked($chatId, $this->messages->greeting($existing));
+            return $this->respondLinked($existing, $chatId, $this->messages->greeting($existing));
         }
 
         return $this->reply($chatId, $this->messages->linkPrompt(), $this->messages->linkKeyboard());
@@ -104,7 +104,8 @@ class ClientBotDispatcher
     /** @param array<string, mixed>|null $message */
     private function handleUnlinked(Bot $bot, ?array $message, string $rawText, int $chatId, int $userId): array
     {
-        if ($rawText === '📄 По номеру договора' || $rawText === 'По номеру договора') {
+        if ($rawText === '📄 За номером договору' || $rawText === 'За номером договору'
+            || $rawText === '📄 По номеру договора' || $rawText === 'По номеру договора') {
             return $this->reply($chatId, $this->messages->contractNumberPrompt(), $this->messages->linkKeyboard());
         }
 
@@ -113,7 +114,7 @@ class ClientBotDispatcher
             $linked = $this->linker->linkByPhone($bot->project, $bot->id, $userId, $chatId, (string) $contactPhone);
 
             return $linked
-                ? $this->replyAfterLink($chatId, $this->messages->linkSuccess($linked))
+                ? $this->replyAfterLinkClient($linked, $this->messages->linkSuccess($linked))
                 : $this->reply($chatId, $this->messages->linkFailed(), $this->messages->linkKeyboard());
         }
 
@@ -121,7 +122,7 @@ class ClientBotDispatcher
             $linked = $this->linker->linkByContractNumber($bot->project, $bot->id, $userId, $chatId, $rawText);
 
             return $linked
-                ? $this->replyAfterLink($chatId, $this->messages->linkSuccess($linked))
+                ? $this->replyAfterLinkClient($linked, $this->messages->linkSuccess($linked))
                 : $this->reply($chatId, $this->messages->linkFailed(), $this->messages->linkKeyboard());
         }
 
@@ -129,14 +130,14 @@ class ClientBotDispatcher
             $linked = $this->linker->linkByPhone($bot->project, $bot->id, $userId, $chatId, $rawText);
 
             return $linked
-                ? $this->replyAfterLink($chatId, $this->messages->linkSuccess($linked))
+                ? $this->replyAfterLinkClient($linked, $this->messages->linkSuccess($linked))
                 : $this->reply($chatId, $this->messages->linkFailed(), $this->messages->linkKeyboard());
         }
 
         if ($rawText !== '' && strlen($rawText) >= 6 && strlen($rawText) <= 20 && ! str_contains($rawText, ' ')) {
             $linked = $this->linker->linkByToken($bot->project, $bot->id, $userId, $chatId, $rawText);
             if ($linked) {
-                return $this->replyAfterLink($chatId, $this->messages->linkSuccess($linked));
+                return $this->replyAfterLinkClient($linked, $this->messages->linkSuccess($linked));
             }
         }
 
@@ -154,26 +155,33 @@ class ClientBotDispatcher
         $normalized = strtolower($rawText);
 
         if (in_array($normalized, ['/menu', 'меню', '📋 меню'], true)) {
-            return $this->respondLinked($chatId, $this->messages->greeting($client), $editMessageId);
+            return $this->respondLinked($client, $chatId, $this->messages->greeting($client), $editMessageId);
         }
 
         if ($this->isMenuCommand($rawText)) {
             if ($rawText === 'cmd_manager') {
                 return $this->respondLinked(
+                    $client,
                     $chatId,
                     $this->managerRequests->submitAndReply($client, 'button'),
                     $editMessageId
                 );
             }
 
-            $answer = $this->selfService->commandReply($client, $rawText);
-            if ($answer) {
-                return $this->respondLinked($chatId, $answer, $editMessageId);
+            $payload = $this->selfService->commandPayload($client, $rawText, $chatId);
+            if ($payload) {
+                $actions = $this->respondLinked($client, $chatId, $payload['text'], $editMessageId);
+                if (! empty($payload['actions'])) {
+                    $actions = array_merge($actions, $payload['actions']);
+                }
+
+                return $actions;
             }
         }
 
         if ($this->managerRequests->detectsRequest($rawText)) {
             return $this->respondLinked(
+                $client,
                 $chatId,
                 $this->managerRequests->submitAndReply($client, 'text', $rawText),
                 $editMessageId
@@ -182,11 +190,11 @@ class ClientBotDispatcher
 
         $answer = $this->selfService->reply($client, $rawText);
         if ($answer) {
-            return $this->respondLinked($chatId, $answer, $editMessageId);
+            return $this->respondLinked($client, $chatId, $answer, $editMessageId);
         }
 
         if ($editMessageId) {
-            return $this->respondLinked($chatId, $this->messages->greeting($client), $editMessageId);
+            return $this->respondLinked($client, $chatId, $this->messages->greeting($client), $editMessageId);
         }
 
         if ($this->clientAi->isEnabled($bot)) {
@@ -196,7 +204,7 @@ class ClientBotDispatcher
             }
         }
 
-        return $this->respondLinked($chatId, $this->messages->greeting($client), $editMessageId);
+        return $this->respondLinked($client, $chatId, $this->messages->greeting($client), $editMessageId);
     }
 
     private function isMenuCommand(string $text): bool
@@ -222,9 +230,9 @@ class ClientBotDispatcher
     }
 
     /** @return array<int, array<string, mixed>> */
-    private function respondLinked(int $chatId, string $text, ?int $editMessageId = null): array
+    private function respondLinked(RentalClient $client, int $chatId, string $text, ?int $editMessageId = null): array
     {
-        $menu = $this->messages->linkedMenu();
+        $menu = $this->messages->linkedMenu($client);
 
         if ($editMessageId) {
             return $this->editMessage($chatId, $editMessageId, $text, $menu);
@@ -254,16 +262,26 @@ class ClientBotDispatcher
     /** @return array<int, array<string, mixed>> */
     private function replyLinked(int $chatId, string $text): array
     {
-        return $this->respondLinked($chatId, $text);
+        return $this->reply($chatId, $text, $this->messages->linkedMenu());
     }
 
     /** @return array<int, array<string, mixed>> */
     private function replyAfterLink(int $chatId, string $text): array
     {
+        // After link we don't have client in signature for menu type — reload via greeting path
         return $this->reply(
             $chatId,
-            $text."\n\nВыберите раздел ниже или напишите вопрос своими словами.",
+            $text."\n\nОберіть розділ нижче або напишіть питання своїми словами.",
             $this->messages->linkedMenu()
+        );
+    }
+
+    private function replyAfterLinkClient(RentalClient $client, string $text): array
+    {
+        return $this->respondLinked(
+            $client,
+            (int) $client->telegram_chat_id,
+            $text."\n\nОберіть розділ нижче або напишіть питання своїми словами."
         );
     }
 

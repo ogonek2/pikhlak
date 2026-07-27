@@ -7,7 +7,6 @@ use App\Models\Project;
 use App\Models\RentalClient;
 use App\Models\RentalClientInsurance;
 use App\Models\RentalClientMaintenance;
-use App\Models\RentalClientPayment;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -43,8 +42,7 @@ class ClientNotificationPlanner
         $offsets = $this->rules->offsetsFor($project, 'payment');
         $items = collect();
 
-        $payments = RentalClientPayment::query()
-            ->where('rental_client_id', $client->id)
+        $payments = $client->schedulePaymentsQuery()
             ->whereIn('status', ['pending', 'overdue'])
             ->get();
 

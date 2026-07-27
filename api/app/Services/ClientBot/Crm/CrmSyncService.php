@@ -120,6 +120,7 @@ class CrmSyncService
             $vehicleId = $vehicleModel->id;
         }
 
+        $contractRow = null;
         if ($contract = $this->mapper->contract($snapshot)) {
             $match = ['rental_client_id' => $client->id];
             if (! empty($contract['crm_external_id'])) {
@@ -134,6 +135,8 @@ class CrmSyncService
             ]);
         }
 
+        $activeContractId = $contractRow?->id ?? $client->activeContract()?->id;
+
         foreach ($this->mapper->payments($snapshot) as $payment) {
             if (empty($payment['due_date']) || empty($payment['amount'])) {
                 continue;
@@ -145,6 +148,10 @@ class CrmSyncService
             } else {
                 $match['type'] = $payment['type'];
                 $match['due_date'] = $payment['due_date'];
+            }
+
+            if ($activeContractId && empty($payment['rental_client_contract_id'])) {
+                $payment['rental_client_contract_id'] = $activeContractId;
             }
 
             RentalClientPayment::query()->updateOrCreate($match, $payment);

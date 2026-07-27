@@ -11,6 +11,45 @@ return [
         'telegram_max_photos' => 5,
     ],
 
+    'body_types' => [
+        'sedan' => 'Седан',
+        'hatchback' => 'Хетчбек',
+        'liftback' => 'Ліфтбек',
+        'wagon' => 'Універсал',
+        'suv' => 'Позашляховик / SUV',
+        'crossover' => 'Кросовер',
+        'coupe' => 'Купе',
+        'minivan' => 'Мінівен',
+        'pickup' => 'Пікап',
+        'other' => 'Інше',
+    ],
+
+    'transmissions' => [
+        'automatic' => 'Автомат',
+        'manual' => 'Механіка',
+        'robot' => 'Робот',
+        'cvt' => 'Варіатор',
+    ],
+
+    'mileage_units' => [
+        'km' => 'км',
+        'mi' => 'милі',
+    ],
+
+    'purchase_currencies' => [
+        'USD' => 'USD',
+        'UAH' => 'UAH',
+        'EUR' => 'EUR',
+    ],
+
+    'catalog_statuses' => [
+        'draft' => 'Чернетка',
+        'published' => 'Опубліковано',
+        'reserved' => 'Зарезервовано',
+        'sold' => 'Продано',
+        'archived' => 'В архіві',
+    ],
+
     /** RU/UA → латиница для поиска в каталоге */
     'search_aliases' => [
         'хендай' => 'hyundai', 'хандай' => 'hyundai', 'хёндай' => 'hyundai', 'хундай' => 'hyundai',

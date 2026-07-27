@@ -5,11 +5,10 @@ namespace App\Services\ClientBot;
 use App\Models\RentalClient;
 use App\Models\RentalClientInsurance;
 use App\Models\RentalClientMaintenance;
-use App\Models\RentalClientPayment;
-use Illuminate\Support\Collection;
 
 /**
  * Снимок данных одного клиента аренды — единственный источник правды для ИИ клиентского бота.
+ * Только общие суммы и график rent (без депозита, ТО-баланса, разбивки бухгалтерии).
  */
 class ClientAiContextBuilder
 {
@@ -19,7 +18,6 @@ class ClientAiContextBuilder
             'phones',
             'vehicles',
             'contracts.vehicle',
-            'payments' => fn ($q) => $q->orderBy('due_date'),
             'maintenances.vehicle',
             'insurances',
         ]);
@@ -33,6 +31,7 @@ class ClientAiContextBuilder
             '=== Данные клиента (только этот клиент) ===',
             'Имя: '.$client->full_name,
             'Статус: '.($client->status ?? 'active'),
+            'Тип договора: '.($contract?->isBuyout() ? 'аренда с выкупом' : 'аренда'),
         ];
 
         if ($client->phones->isNotEmpty()) {
@@ -64,11 +63,12 @@ class ClientAiContextBuilder
                     .$this->money((float) $contract->first_payment, $symbol);
             }
             if ($contract->monthly_amount) {
-                $lines[] = 'Платёж за 4 недели: '
+                $lines[] = 'Платёж за период: '
                     .$this->money((float) $contract->monthly_amount, $symbol);
             }
             $lines[] = 'Остаток к оплате: '
-                .$this->money($this->remainingAmount($client, $contract), $symbol);
+                .$this->money($client->remainingScheduleAmount(), $symbol);
+            $lines[] = 'Осталось платежей по графику: '.$client->pendingScheduleCount();
         } else {
             $lines[] = 'Активный договор: не найден';
         }
@@ -85,19 +85,21 @@ class ClientAiContextBuilder
 
     private function formatPayments(RentalClient $client, string $symbol): string
     {
-        $pending = $client->payments
+        $schedule = $client->schedulePaymentsQuery()->orderBy('due_date')->get();
+
+        $pending = $schedule
             ->whereIn('status', ['pending', 'overdue'])
             ->sortBy('due_date')
             ->take(10);
 
-        $paid = $client->payments
+        $paid = $schedule
             ->where('status', 'paid')
             ->sortByDesc('due_date')
             ->take(3);
 
-        $overdue = $client->payments->where('status', 'overdue')->count();
+        $overdue = $schedule->where('status', 'overdue')->count();
 
-        $lines = ['Платежи:'];
+        $lines = ['Платежи по графику:'];
         if ($overdue > 0) {
             $lines[] = "Просроченных платежей: {$overdue}";
         }
@@ -126,13 +128,22 @@ class ClientAiContextBuilder
 
     private function formatMaintenances(RentalClient $client): string
     {
-        $upcoming = RentalClientMaintenance::query()
+        $contract = $client->activeContract();
+        $query = RentalClientMaintenance::query()
             ->where('rental_client_id', $client->id)
             ->whereIn('status', ['planned', 'scheduled'])
             ->where('scheduled_at', '>=', now()->startOfDay())
             ->orderBy('scheduled_at')
-            ->limit(5)
-            ->get();
+            ->limit(5);
+
+        if ($contract?->rental_client_vehicle_id) {
+            $query->where(function ($q) use ($contract) {
+                $q->where('rental_client_vehicle_id', $contract->rental_client_vehicle_id)
+                    ->orWhereNull('rental_client_vehicle_id');
+            });
+        }
+
+        $upcoming = $query->get();
 
         if ($upcoming->isEmpty()) {
             return 'ТО / сервис: запланированных работ не найдено.';
@@ -167,23 +178,6 @@ class ClientAiContextBuilder
         }
 
         return implode("\n", $lines);
-    }
-
-    private function remainingAmount(RentalClient $client, $contract): float
-    {
-        if ($contract?->total_amount) {
-            $paid = RentalClientPayment::query()
-                ->where('rental_client_id', $client->id)
-                ->where('status', 'paid')
-                ->sum('amount');
-
-            return max(0, (float) $contract->total_amount - (float) $paid);
-        }
-
-        return (float) RentalClientPayment::query()
-            ->where('rental_client_id', $client->id)
-            ->whereIn('status', ['pending', 'overdue'])
-            ->sum('amount');
     }
 
     private function money(float $amount, string $symbol): string
